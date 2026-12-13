@@ -157,7 +157,7 @@ if group == "Samus":
 
 # Insert the later position first so the earlier index stays valid
 add_comma_if_missing(order_insert_idx)
-lines.insert(order_insert_idx, "    %s\n" % json.dumps(name_lower))
+lines.insert(order_insert_idx, "    %s,\n" % json.dumps(name_lower))
 
 add_comma_if_missing(sprites_idx)
 entry = "%s: %s\n" % (json.dumps(name_lower), json.dumps({

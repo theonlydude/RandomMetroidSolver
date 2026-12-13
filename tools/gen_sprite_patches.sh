@@ -11,14 +11,39 @@ sheets=$*
 
 set -e
 
+SPRITE_IMAGE=localhost/spritesomething:1.70-flo
+
+# use podman with the sprite image if podman and the image are available
+use_podman=0
+if command -v podman > /dev/null 2>&1; then
+    if podman image exists $SPRITE_IMAGE > /dev/null 2>&1; then
+        use_podman=1
+    fi
+fi
+
+# X11 access for SpriteSomething's GUI toolkit inside the container
+x11_opts=()
+if [ -n "$DISPLAY" ]; then
+    x11_opts+=(-e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix:ro)
+fi
+x11_auth=${XAUTHORITY:-$HOME/.Xauthority}
+if [ -f "$x11_auth" ]; then
+    x11_opts+=(-e XAUTHORITY=$x11_auth -v $x11_auth:$x11_auth:ro)
+fi
+
 # args: sheet, inject rom
 function runSpriteSomething() {
     sheet_abs=$(readlink -f $1)
     rom_abs=$(readlink -f $2)
-    (
-	cd $SPRITE_SOMETHING
-	python3 SpriteSomething.py --cli=1 --sprite=$sheet_abs --mode=inject --dest-filename=$rom_abs --src-filename=$rom_abs
-    )
+    if [ $use_podman -eq 1 ]; then
+        # mount sheet (read-only) and ROM (read-write) at their host paths, plus X11
+        podman run --rm "${x11_opts[@]}" -v $sheet_abs:$sheet_abs:ro -v $rom_abs:$rom_abs $SPRITE_IMAGE --cli=1 --sprite=$sheet_abs --mode=inject --dest-filename=$rom_abs --src-filename=$rom_abs
+    else
+        (
+	    cd $SPRITE_SOMETHING
+	    python3 SpriteSomething.py --cli=1 --sprite=$sheet_abs --mode=inject --dest-filename=$rom_abs --src-filename=$rom_abs
+        )
+    fi
 }
 
 zero_rom=zero.sfc

@@ -133,40 +133,56 @@ def add_comma_if_missing(idx):
 sprites_start, sprites_idx = find_region("customSprites = {")
 order_start, order_idx = find_region("customSpritesOrder = [")
 
-# "Samus" entries come before "Custom" ones in customSpritesOrder: insert the
-# new entry right after the latest "Samus" entry; otherwise append at the end.
-order_insert_idx = order_idx
-if group == "Samus":
-    key_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*:")
-    samus_keys = set()
-    for i in range(sprites_start + 1, sprites_idx):
-        m = key_re.match(lines[i])
-        if m and re.search(r'"group":\s*"Samus"', lines[i]):
-            samus_keys.add(m.group(1))
-    entry_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*,?\s*$")
-    last_samus = None
-    for i in range(order_start + 1, order_idx):
-        m = entry_re.match(lines[i])
-        if m and m.group(1) in samus_keys:
-            last_samus = i
-    if last_samus is None:
-        raise SystemExit("ERROR: no 'Samus' entry found in customSpritesOrder")
-    if not lines[last_samus].rstrip().endswith(","):
-        lines[last_samus] = lines[last_samus].rstrip() + ",\n"
-    order_insert_idx = last_samus + 1
+# Check whether the entry already exists in each region (both quote styles occur)
+escaped_name = re.escape(name_lower)
+sprites_entry_re = re.compile(r"^\s*['\"]%s['\"]\s*:" % escaped_name)
+order_entry_re = re.compile(r"^\s*['\"]%s['\"]\s*,?\s*$" % escaped_name)
 
-# Insert the later position first so the earlier index stays valid
-add_comma_if_missing(order_insert_idx)
-lines.insert(order_insert_idx, "    %s,\n" % json.dumps(name_lower))
+in_sprites = any(sprites_entry_re.match(lines[i]) for i in range(sprites_start + 1, sprites_idx))
+in_order = any(order_entry_re.match(lines[i]) for i in range(order_start + 1, order_idx))
 
-add_comma_if_missing(sprites_idx)
-entry = "%s: %s\n" % (json.dumps(name_lower), json.dumps({
-    "name": name,
-    "desc": "%s by %s" % (name, author),
-    "author": author,
-    "group": group,
-}))
-lines.insert(sprites_idx, "    " + entry)
+if in_sprites and in_order:
+    print("Entry '%s' already present in %s; nothing to update." % (name_lower, path))
+    raise SystemExit(0)
+
+if not in_order:
+    # "Samus" entries come before "Custom" ones in customSpritesOrder: insert the
+    # new entry right after the latest "Samus" entry; otherwise append at the end.
+    order_insert_idx = order_idx
+    if group == "Samus":
+        key_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*:")
+        samus_keys = set()
+        for i in range(sprites_start + 1, sprites_idx):
+            m = key_re.match(lines[i])
+            if m and re.search(r'"group":\s*"Samus"', lines[i]):
+                samus_keys.add(m.group(1))
+        entry_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*,?\s*$")
+        last_samus = None
+        for i in range(order_start + 1, order_idx):
+            m = entry_re.match(lines[i])
+            if m and m.group(1) in samus_keys:
+                last_samus = i
+        if last_samus is None:
+            raise SystemExit("ERROR: no 'Samus' entry found in customSpritesOrder")
+        if not lines[last_samus].rstrip().endswith(","):
+            lines[last_samus] = lines[last_samus].rstrip() + ",\n"
+        order_insert_idx = last_samus + 1
+
+    # Insert the later position first so the earlier index stays valid
+    add_comma_if_missing(order_insert_idx)
+    lines.insert(order_insert_idx, "    %s,\n" % json.dumps(name_lower))
+    print("Added '%s' to customSpritesOrder." % name_lower)
+
+if not in_sprites:
+    add_comma_if_missing(sprites_idx)
+    entry = "%s: %s\n" % (json.dumps(name_lower), json.dumps({
+        "name": name,
+        "desc": "%s by %s" % (name, author),
+        "author": author,
+        "group": group,
+    }))
+    lines.insert(sprites_idx, "    " + entry)
+    print("Added '%s' to customSprites." % name_lower)
 
 with open(path, "w", encoding="utf-8") as f:
     f.writelines(lines)

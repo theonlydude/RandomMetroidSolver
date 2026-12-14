@@ -4,7 +4,8 @@
 Usage: python3 choose_pose.py <poses_dir>
 
 <poses_dir> contains one subdirectory per category, each holding pose PNGs.
-Poses are matched against samus_poses.json (next to this script). On startup
+Poses are matched against samus_poses.json (next to this script); a trailing
+suit suffix (_power, _varia, _gravity) is ignored when matching. On startup
 one random pose per category is displayed; the user selects a single pose and
 presses "choose", which prints {"pose": "category/pose_name.png"} to stdout
 and exits with status 0. "reroll" picks a new random pose per category.
@@ -42,13 +43,23 @@ def load_known_poses():
 def collect_categories(poses_dir, known):
     """Scan poses_dir and return {category: [png filenames]} matched to the JSON."""
     categories = {}
+
+    def matches_json(stem, cat):
+        """True if the stem (or the stem without a suit suffix) is a known pose."""
+        if stem in known[cat]:
+            return True
+        for suffix in ("_power", "_varia", "_gravity"):
+            if stem.endswith(suffix) and stem[:-len(suffix)] in known[cat]:
+                return True
+        return False
+
     for cat_dir in sorted(p for p in poses_dir.iterdir() if p.is_dir()):
         pngs = sorted(p.name for p in cat_dir.iterdir() if p.suffix.lower() == ".png")
         if not pngs:
             continue
         if cat_dir.name in known:
-            matched = [n for n in pngs if n[:-4] in known[cat_dir.name]]
-            unmatched = [n for n in pngs if n[:-4] not in known[cat_dir.name]]
+            matched = [n for n in pngs if matches_json(n[:-4], cat_dir.name)]
+            unmatched = [n for n in pngs if not matches_json(n[:-4], cat_dir.name)]
             if unmatched:
                 print(f"warning: {cat_dir.name}: not in {POSES_FILE.name}: {unmatched}",
                       file=sys.stderr)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Automatically add a custom sprite sheet: extract poses, pick one, install it.
 #
-# Usage: tools/sprites/automatic_add.sh <sprite_sheet.png> <author> <group>
+# Usage: tools/sprites/automatic_add.sh <display_name> <sprite_sheet.png> <author> <group>
 
 set -u
 
@@ -18,14 +18,15 @@ check_rc() {
     fi
 }
 
-if [ "$#" -ne 3 ]; then
-    echo "Usage: $0 <sprite_sheet.png> <author> <group>" >&2
+if [ "$#" -ne 4 ]; then
+    echo "Usage: $0 <display_name> <sprite_sheet.png> <author> <group>" >&2
     exit 1
 fi
 
-sprite_sheet="$1"
-author="$2"
-group="$3"
+display_name="$1"
+sprite_sheet="$2"
+author="$3"
+group="$4"
 
 if [ "$group" != "Samus" ] && [ "$group" != "Custom" ]; then
     echo "ERROR: invalid group '$group' (must be 'Samus' or 'Custom')." >&2
@@ -45,7 +46,7 @@ if [ -z "$name" ]; then
     exit 1
 fi
 name_lower="${name,,}"
-log "Sprite sheet: $sprite_sheet (name: '$name', author: '$author', group: '$group')"
+log "Sprite sheet: $sprite_sheet (name: '$name', display name: '$display_name', author: '$author', group: '$group')"
 
 # Copy sprite sheet to varia_custom_sprites/sprite_sheets/
 log "Copying sprite sheet to varia_custom_sprites/sprite_sheets/${name}.png"
@@ -94,12 +95,12 @@ check_rc $? "remove poses directory"
 
 # Update customSprites and customSpritesOrder in varia_custom_sprites/custom_sprites.py
 log "Updating varia_custom_sprites/custom_sprites.py"
-python3 - "$name_lower" "$name" "$author" "$group" <<'PYEOF'
+python3 - "$name_lower" "$name" "$display_name" "$author" "$group" <<'PYEOF'
 import json
 import re
 import sys
 
-name_lower, name, author, group = sys.argv[1:5]
+name_lower, name, display_name, author, group = sys.argv[1:6]
 
 path = "varia_custom_sprites/custom_sprites.py"
 with open(path, "r", encoding="utf-8") as f:
@@ -176,7 +177,7 @@ if not in_order:
 if not in_sprites:
     add_comma_if_missing(sprites_idx)
     entry = "%s: %s\n" % (json.dumps(name_lower), json.dumps({
-        "name": name,
+        "name": display_name,
         "desc": "%s by %s" % (name, author),
         "author": author,
         "group": group,

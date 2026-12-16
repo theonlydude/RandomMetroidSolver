@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Automatically add a custom sprite sheet: extract poses, pick one, install it.
+# Automatically add a custom sprite sheet: extract poses, pick one, choose its
+# position among the sprites of its group, install it.
 #
 # Usage: tools/sprites/automatic_add.sh <display_name> <sprite_sheet.png> <author> <group>
 
@@ -93,14 +94,30 @@ log "Removing ${poses_dir}"
 rm -rf "$poses_dir"
 check_rc $? "remove poses directory"
 
+# Ask the user where to place the new sprite among the sprites of its group;
+# outputs JSON {"position": x} with x the 0-based index of the new sprite in
+# its group's list ("Samus" sprites are before "Custom" ones in the list).
+log "Choosing the position of '${name_lower}' among the '${group}' sprites"
+order_json="$(python3 tools/sprites/choose_order.py "$name_lower" "$group")"
+check_rc $? "choose position"
+
+order_position="$(printf '%s' "$order_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["position"])')"
+if ! [[ "$order_position" =~ ^[0-9]+$ ]]; then
+    log "ERROR: could not parse position from choose_order output: $order_json"
+    exit 1
+fi
+log "Chosen position: $order_position"
+
 # Update customSprites and customSpritesOrder in varia_custom_sprites/custom_sprites.py
 log "Updating varia_custom_sprites/custom_sprites.py"
-python3 - "$name_lower" "$name" "$display_name" "$author" "$group" <<'PYEOF'
+python3 - "$name_lower" "$name" "$display_name" "$author" "$group" "$order_position" <<'PYEOF'
 import json
+import os
 import re
 import sys
 
-name_lower, name, display_name, author, group = sys.argv[1:6]
+name_lower, name, display_name, author, group, order_position = sys.argv[1:7]
+order_position = int(order_position)
 
 path = "varia_custom_sprites/custom_sprites.py"
 with open(path, "r", encoding="utf-8") as f:
@@ -121,9 +138,12 @@ def find_region(open_marker):
             return start, j
     raise SystemExit("ERROR: closing '%s' for '%s' not found in %s" % (closer, open_marker, path))
 
-def add_comma_if_missing(idx):
-    """Ensure the last non-empty line before idx ends with a comma."""
-    for k in range(idx - 1, -1, -1):
+def add_comma_if_missing(idx, floor):
+    """Ensure the last non-empty line between floor and idx ends with a comma.
+
+    floor is the region's opening line, which must never be modified.
+    """
+    for k in range(idx - 1, floor, -1):
         stripped = lines[k].rstrip()
         if not stripped:
             continue
@@ -147,35 +167,43 @@ if in_sprites and in_order:
     raise SystemExit(0)
 
 if not in_order:
-    # "Samus" entries come before "Custom" ones in customSpritesOrder: insert the
-    # new entry right after the latest "Samus" entry; otherwise append at the end.
+    # "Samus" entries come before "Custom" ones in customSpritesOrder. Place the new
+    # entry at the chosen position within its group: right before the group entry
+    # currently at that position, or after the last entry of the group.
     order_insert_idx = order_idx
-    if group == "Samus":
-        key_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*:")
-        samus_keys = set()
-        for i in range(sprites_start + 1, sprites_idx):
-            m = key_re.match(lines[i])
-            if m and re.search(r'"group":\s*"Samus"', lines[i]):
-                samus_keys.add(m.group(1))
-        entry_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*,?\s*$")
-        last_samus = None
-        for i in range(order_start + 1, order_idx):
-            m = entry_re.match(lines[i])
-            if m and m.group(1) in samus_keys:
-                last_samus = i
-        if last_samus is None:
-            raise SystemExit("ERROR: no 'Samus' entry found in customSpritesOrder")
-        if not lines[last_samus].rstrip().endswith(","):
-            lines[last_samus] = lines[last_samus].rstrip() + ",\n"
-        order_insert_idx = last_samus + 1
+    key_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*:")
+    group_keys = set()
+    for i in range(sprites_start + 1, sprites_idx):
+        m = key_re.match(lines[i])
+        if m and re.search(r'"group":\s*"%s"' % group, lines[i]):
+            group_keys.add(m.group(1).lower())
+    entry_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*,?\s*$")
+    # Keep only entries that have a PNG in varia_custom_sprites/samus_sprites/
+    # (case-insensitive), matching the list displayed by choose_order.py.
+    png_stems = {f[:-4].lower() for f in os.listdir("varia_custom_sprites/samus_sprites")
+                 if f.lower().endswith(".png")}
+    group_lines = []
+    for i in range(order_start + 1, order_idx):
+        m = entry_re.match(lines[i])
+        if m and m.group(1).lower() in group_keys and m.group(1).lower() in png_stems:
+            group_lines.append(i)
+    if not group_lines:
+        raise SystemExit("ERROR: no '%s' entry found in customSpritesOrder" % group)
+    if order_position < len(group_lines):
+        order_insert_idx = group_lines[order_position]
+    else:
+        last_group = group_lines[-1]
+        if not lines[last_group].rstrip().endswith(","):
+            lines[last_group] = lines[last_group].rstrip() + ",\n"
+        order_insert_idx = last_group + 1
 
     # Insert the later position first so the earlier index stays valid
-    add_comma_if_missing(order_insert_idx)
+    add_comma_if_missing(order_insert_idx, order_start)
     lines.insert(order_insert_idx, "    %s,\n" % json.dumps(name_lower))
     print("Added '%s' to customSpritesOrder." % name_lower)
 
 if not in_sprites:
-    add_comma_if_missing(sprites_idx)
+    add_comma_if_missing(sprites_idx, sprites_start)
     entry = "%s: %s\n" % (json.dumps(name_lower), json.dumps({
         "name": display_name,
         "desc": "%s by %s" % (name, author),

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract poses from a sprite sheet PNG.
 
-Usage: python3 extract_poses.py <sprite.png> [output_dir]
+Usage: python3 extract_poses.py <sprite.png> [output_dir] [--max-size WxH]
 
 Pose data is read from samus_poses.json (next to this script), shaped as
 {category: [{"name": str, "pos": [x, y], "size": [w, h]}, ...]}.
@@ -13,7 +13,9 @@ for the varia and gravity suits, the power-suit colors that differ between
 suits are replaced by the corresponding suit colors.
 """
 
+import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -107,12 +109,32 @@ def recolor(rgba, power_palette, suit_palette, changed):
     return out
 
 
-def main():
-    if len(sys.argv) < 2:
-        sys.exit(f"usage: {sys.argv[0]} <sprite.png> [output_dir]")
+def parse_args(argv):
+    parser = argparse.ArgumentParser(
+        description="Extract poses from a sprite sheet PNG.")
+    parser.add_argument("sprite", type=Path, help="sprite sheet PNG")
+    parser.add_argument("output_dir", type=Path, nargs="?", default=None,
+                        help="output directory (default: ./poses)")
+    parser.add_argument("--max-size", metavar="WxH", default=None,
+                        help="skip poses whose extracted PNG is wider than W "
+                             "or taller than H pixels (e.g. 40x60)")
+    args = parser.parse_args(argv)
+    if args.max_size is not None:
+        m = re.fullmatch(r"(\d+)[xX](\d+)", args.max_size)
+        if not m:
+            parser.error("--max-size must be WxH, e.g. 40x60")
+        args.max_width, args.max_height = int(m.group(1)), int(m.group(2))
+    else:
+        args.max_width = args.max_height = None
+    if args.output_dir is None:
+        args.output_dir = Path.cwd() / "poses"
+    return args
 
-    src = Path(sys.argv[1])
-    out_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else Path.cwd() / "poses"
+
+def main():
+    args = parse_args(sys.argv[1:])
+    src = args.sprite
+    out_dir = args.output_dir
 
     with open(POSES_FILE, encoding="utf-8") as f:
         poses = json.load(f)
@@ -138,6 +160,11 @@ def main():
             y = min(y, img.height)
             if x2 <= x or y2 <= y:
                 print(f"skip {name}: region ({x},{y},{w},{h}) outside image")
+                continue
+            if args.max_width is not None and (x2 - x > args.max_width
+                                               or y2 - y > args.max_height):
+                print(f"skip {name}: size {x2 - x}x{y2 - y} exceeds "
+                      f"max size {args.max_width}x{args.max_height}")
                 continue
             base = ignore_color(img.crop((x, y, x2, y2)))
             for suit, palette in zip(SUITS, palettes):

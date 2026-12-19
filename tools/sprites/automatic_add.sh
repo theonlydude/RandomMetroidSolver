@@ -75,7 +75,7 @@ poses_dir="${name}_poses"
 
 # Extract poses from the sprite sheet
 log "Extracting poses into ${poses_dir}"
-python3 tools/sprites/extract_poses.py "$sprite_sheet" "$poses_dir"
+python3 tools/sprites/extract_poses.py "$sprite_sheet" "$poses_dir" --max-size 40x60
 check_rc $? "extract poses"
 
 # Ask the user to choose a pose; outputs JSON {"pose": "path/to/pose.png"}

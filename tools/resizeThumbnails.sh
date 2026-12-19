@@ -34,6 +34,11 @@ done
 
 echo "(x: $MAXX y: $MAXY)"
 
+if [ $MAXX -gt 40 ] || [ $MAXY -gt 60 ]; then
+    echo "ERROR: new thumbnail is bigger than the existing ones (40x60)"
+    exit 1
+fi
+
 for i in *.png; do
     A=$(identify $i | awk '{print $3}')
     X=$(echo $A | cut -d 'x' -f 1)

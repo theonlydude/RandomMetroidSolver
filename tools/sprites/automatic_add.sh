@@ -2,7 +2,10 @@
 # Automatically add a custom sprite sheet: extract poses, pick one, choose its
 # position among the sprites of its group, install it.
 #
-# Usage: tools/sprites/automatic_add.sh <display_name> <sprite_sheet.png> <author> <group>
+# Usage: tools/sprites/automatic_add.sh [--commit] <display_name> <sprite_sheet.png> <author> <group>
+#
+# Options:
+#   --commit, -c   run the git commit for the new sprite instead of only displaying the command
 
 set -u
 
@@ -19,15 +22,29 @@ check_rc() {
     fi
 }
 
-if [ "$#" -ne 4 ]; then
-    echo "Usage: $0 <display_name> <sprite_sheet.png> <author> <group>" >&2
+usage() {
+    echo "Usage: $0 [--commit] <display_name> <sprite_sheet.png> <author> <group>" >&2
+    echo "  --commit, -c   run the git commit instead of only displaying the command" >&2
+}
+
+do_commit=0
+positional=()
+for arg in "$@"; do
+    case "$arg" in
+        -c|--commit) do_commit=1 ;;
+        *) positional+=("$arg") ;;
+    esac
+done
+
+if [ "${#positional[@]}" -ne 4 ]; then
+    usage
     exit 1
 fi
 
-display_name="$1"
-sprite_sheet="$2"
-author="$3"
-group="$4"
+display_name="${positional[0]}"
+sprite_sheet="${positional[1]}"
+author="${positional[2]}"
+group="${positional[3]}"
 
 if [ "$group" != "Samus" ] && [ "$group" != "Custom" ]; then
     echo "ERROR: invalid group '$group' (must be 'Samus' or 'Custom')." >&2
@@ -46,7 +63,6 @@ if [ -z "$name" ]; then
     log "ERROR: could not extract a name from '$sprite_sheet'."
     exit 1
 fi
-name_lower="${name,,}"
 log "Sprite sheet: $sprite_sheet (name: '$name', display name: '$display_name', author: '$author', group: '$group')"
 
 # Copy sprite sheet to varia_custom_sprites/sprite_sheets/
@@ -97,8 +113,8 @@ check_rc $? "remove poses directory"
 # Ask the user where to place the new sprite among the sprites of its group;
 # outputs JSON {"position": x} with x the 0-based index of the new sprite in
 # its group's list ("Samus" sprites are before "Custom" ones in the list).
-log "Choosing the position of '${name_lower}' among the '${group}' sprites"
-order_json="$(python3 tools/sprites/choose_order.py "$name_lower" "$group")"
+log "Choosing the position of '${name}' among the '${group}' sprites"
+order_json="$(python3 tools/sprites/choose_order.py "$name" "$group")"
 check_rc $? "choose position"
 
 order_position="$(printf '%s' "$order_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["position"])')"
@@ -110,13 +126,13 @@ log "Chosen position: $order_position"
 
 # Update customSprites and customSpritesOrder in varia_custom_sprites/custom_sprites.py
 log "Updating varia_custom_sprites/custom_sprites.py"
-python3 - "$name_lower" "$name" "$display_name" "$author" "$group" "$order_position" <<'PYEOF'
+python3 - "$name" "$display_name" "$author" "$group" "$order_position" <<'PYEOF'
 import json
 import os
 import re
 import sys
 
-name_lower, name, display_name, author, group, order_position = sys.argv[1:7]
+name, display_name, author, group, order_position = sys.argv[1:6]
 order_position = int(order_position)
 
 path = "varia_custom_sprites/custom_sprites.py"
@@ -155,7 +171,7 @@ sprites_start, sprites_idx = find_region("customSprites = {")
 order_start, order_idx = find_region("customSpritesOrder = [")
 
 # Check whether the entry already exists in each region (both quote styles occur)
-escaped_name = re.escape(name_lower)
+escaped_name = re.escape(name)
 sprites_entry_re = re.compile(r"^\s*['\"]%s['\"]\s*:" % escaped_name)
 order_entry_re = re.compile(r"^\s*['\"]%s['\"]\s*,?\s*$" % escaped_name)
 
@@ -163,7 +179,7 @@ in_sprites = any(sprites_entry_re.match(lines[i]) for i in range(sprites_start +
 in_order = any(order_entry_re.match(lines[i]) for i in range(order_start + 1, order_idx))
 
 if in_sprites and in_order:
-    print("Entry '%s' already present in %s; nothing to update." % (name_lower, path))
+    print("Entry '%s' already present in %s; nothing to update." % (name, path))
     raise SystemExit(0)
 
 if not in_order:
@@ -199,19 +215,19 @@ if not in_order:
 
     # Insert the later position first so the earlier index stays valid
     add_comma_if_missing(order_insert_idx, order_start)
-    lines.insert(order_insert_idx, "    %s,\n" % json.dumps(name_lower))
-    print("Added '%s' to customSpritesOrder." % name_lower)
+    lines.insert(order_insert_idx, "    %s,\n" % json.dumps(name))
+    print("Added '%s' to customSpritesOrder." % name)
 
 if not in_sprites:
     add_comma_if_missing(sprites_idx, sprites_start)
-    entry = "%s: %s\n" % (json.dumps(name_lower), json.dumps({
+    entry = "%s: %s\n" % (json.dumps(name), json.dumps({
         "name": display_name,
         "desc": "%s by %s" % (name, author),
         "author": author,
         "group": group,
     }))
     lines.insert(sprites_idx, "    " + entry)
-    print("Added '%s' to customSprites." % name_lower)
+    print("Added '%s' to customSprites." % name)
 
 with open(path, "w", encoding="utf-8") as f:
     f.writelines(lines)
@@ -223,13 +239,23 @@ log "Running git actions in varia_custom_sprites/"
 cd "varia_custom_sprites/" || { log "ERROR: cannot cd to varia_custom_sprites/"; exit 1; }
 
 log "Setting permissions on the new sprite files"
-chmod 644 "patches/samus/${name_lower}.ips" "samus_sprites/${name_lower}.png" "sprite_palettes/${name_lower}.py" "sprite_sheets/${name_lower}.png"
+chmod 644 "patches/samus/${name}.ips" "samus_sprites/${name}.png" "sprite_palettes/${name}.py" "sprite_sheets/${name}.png"
 check_rc $? "chmod new files"
 
 log "Staging the new sprite files"
-git add "patches/samus/${name_lower}.ips" "samus_sprites/${name_lower}.png" "sprite_palettes/${name_lower}.py" "sprite_sheets/${name_lower}.png"
+git add "patches/samus/${name}.ips" "samus_sprites/${name}.png" "sprite_palettes/${name}.py" "sprite_sheets/${name}.png"
 check_rc $? "git add new files"
 
-log "Next step (to run manually): git commit -m \"sprite: add ${name} by ${author}\" patches/samus/${name_lower}.ips samus_sprites/${name_lower}.png sprite_palettes/${name_lower}.py sprite_sheets/${name_lower}.png custom_sprites.py"
+commit_cmd=(git commit -m "sprite: add ${name} by ${author}"
+    "patches/samus/${name}.ips" "samus_sprites/${name}.png"
+    "sprite_palettes/${name}.py" "sprite_sheets/${name}.png" "custom_sprites.py")
+
+if [ "$do_commit" -eq 1 ]; then
+    log "Committing the new sprite files"
+    "${commit_cmd[@]}"
+    check_rc $? "git commit"
+else
+    log "Next step (to run manually): ${commit_cmd[*]}"
+fi
 
 log "Done: sprite '$name' added successfully (author: $author, group: $group)."

@@ -34,6 +34,9 @@ extend 'layout.html'
 .toDisable{
     pointer-events: none;
 }
+#customSprite ~ .image_picker_selector .thumbnail p {
+    text-align: center;
+}
 .lighter {
     background-color: #eee
 }
@@ -880,6 +883,26 @@ function isElemIdRandom(elemId) {
     return isElemRandom(document.getElementById(elemId+"Random"));
 }
 
+// Make each Samus sprite thumbnail at least as wide as it is tall
+function fixSpriteThumbMinWidth() {
+    $("#customSprite").siblings(".image_picker_selector").find(".thumbnail").each(function() {
+        var $thumb = $(this);
+        var img = this.querySelector("img");
+        var apply = function() {
+            $thumb.css("min-width", $thumb.outerHeight() + "px");
+            // corrective pass: widening can change label wrapping (and thus height)
+            requestAnimationFrame(function() {
+                $thumb.css("min-width", $thumb.outerHeight() + "px");
+            });
+        };
+        if (img && !img.complete) {
+            $(img).on("load", apply);
+        } else {
+            apply();
+        }
+    });
+}
+
 function randomizeTarget(evt, elemId) {
     var e = document.getElementById(elemId);
 
@@ -917,6 +940,9 @@ function randomizeTarget(evt, elemId) {
         params = {show_label: true};
     }
     $('#'+elemId).imagepicker(params);
+    if (elemId == "customSprite") {
+        fixSpriteThumbMinWidth();
+    }
 }
 
 function setRandom() {
@@ -1125,6 +1151,7 @@ if session.customizer["invert"] == "on":
     setColorRando();
 
     $("#customSprite").imagepicker({show_label: true});
+    fixSpriteThumbMinWidth();
     $("#customShip").imagepicker();
 
     enableCustomSpriteDropdown();
